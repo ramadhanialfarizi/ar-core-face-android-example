@@ -53,6 +53,9 @@ public class AugmentedFacesActivity extends AppCompatActivity implements GLSurfa
   // Default color array (used if needed)
   private static final float[] DEFAULT_COLOR = new float[] {0f, 0f, 0f, 0f};
 
+  // Face mesh renderer (for occlusion)
+  private AugmentedFaceRenderer faceRenderer;
+
   /** Called when the activity is first created */
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -159,6 +162,12 @@ public class AugmentedFacesActivity extends AppCompatActivity implements GLSurfa
     GLES20.glClearColor(0.1f, 0.1f, 0.1f, 1.0f); // Set background color
 
     try {
+      faceRenderer = new AugmentedFaceRenderer();
+
+      faceRenderer.createOnGlThread(
+              this,
+              "models/freckles.png"   // 👈 put any small png in assets
+      );
       // Initialize background renderer
       backgroundRenderer.createOnGlThread(this);
 
@@ -220,31 +229,46 @@ public class AugmentedFacesActivity extends AppCompatActivity implements GLSurfa
       for (AugmentedFace face : faces) {
         if (face.getTrackingState() != TrackingState.TRACKING) continue;
 
-        // --- Draw glasses on nose tip ---
-        Pose nosePose = face.getRegionPose(AugmentedFace.RegionType.NOSE_TIP);
-        nosePose.toMatrix(noseMatrix, 0); // Convert pose to matrix
+        // ---------------------------------
+        // 1️⃣ FACE OCCLUSION PASS
+        // ---------------------------------
+        float[] faceMatrix = new float[16];
+        face.getCenterPose().toMatrix(faceMatrix, 0);
 
-        // Apply local translation offset to position glasses correctly
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+
+        faceRenderer.draw(
+                projectionMatrix,
+                viewMatrix,
+                faceMatrix,
+                colorCorrectionRgba,
+                face,
+                true   // 👈 occlusion mode
+        );
+
+        // ---------------------------------
+        // 2️⃣ GLASSES PASS
+        // ---------------------------------
+        Pose facePose = face.getCenterPose();
+        facePose.toMatrix(noseMatrix, 0);
+
         float[] offsetMatrix = new float[16];
         Matrix.setIdentityM(offsetMatrix, 0);
         Matrix.translateM(offsetMatrix, 0,
-                0.001f,   // X offset (left/right)
-                0.02f,    // Y offset (up)
-                -0.07f    // Z offset (forward/back)
+                -0.0005f,
+                0.022f,
+                0.01f
         );
 
-        // Combine nose pose and offset
         float[] finalGlassesMatrix = new float[16];
         Matrix.multiplyMM(finalGlassesMatrix, 0, noseMatrix, 0, offsetMatrix, 0);
 
         float scaleFactorGlasses = 0.09f;
 
-        // Enable depth testing and disable blending for solid glasses
-        GLES20.glDepthMask(true);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+        GLES20.glDepthMask(true);
         GLES20.glDisable(GLES20.GL_BLEND);
 
-        // Update and draw glasses
         noseObject.updateModelMatrix(finalGlassesMatrix, scaleFactorGlasses);
         noseObject.draw(viewMatrix, projectionMatrix, colorCorrectionRgba, DEFAULT_COLOR);
       }

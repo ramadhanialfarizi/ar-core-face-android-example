@@ -117,13 +117,21 @@ public class AugmentedFaceRenderer {
       float[] viewmtx,
       float[] modelmtx,
       float[] colorCorrectionRgba,
-      AugmentedFace face) {
+      AugmentedFace face,
+      boolean isOcclusion) {
     FloatBuffer vertices = face.getMeshVertices();
     FloatBuffer normals = face.getMeshNormals();
     FloatBuffer textureCoords = face.getMeshTextureCoordinates();
     ShortBuffer triangleIndices = face.getMeshTriangleIndices();
     GLES20.glUseProgram(program);
-    GLES20.glDepthMask(false);
+    if (isOcclusion) {
+      GLES20.glColorMask(false, false, false, false); // don't draw color
+      GLES20.glDepthMask(true);                       // write depth
+      GLES20.glDisable(GLES20.GL_BLEND);
+    } else {
+      GLES20.glColorMask(true, true, true, true);
+      GLES20.glDepthMask(false);
+    }
 
     float[] modelViewProjectionMatTemp = new float[16];
     Matrix.multiplyMM(modelViewProjectionMatTemp, 0, projmtx, 0, viewmtx, 0);
@@ -172,8 +180,12 @@ public class AugmentedFaceRenderer {
     GLES20.glDrawElements(
         GLES20.GL_TRIANGLES, triangleIndices.limit(), GLES20.GL_UNSIGNED_SHORT, triangleIndices);
 
+    if (isOcclusion) {
+      GLES20.glColorMask(true, true, true, true);
+    }
+
     GLES20.glUseProgram(0);
-    GLES20.glDepthMask(true);
+//    GLES20.glDepthMask(true);
   }
 
   public void setMaterialProperties(
